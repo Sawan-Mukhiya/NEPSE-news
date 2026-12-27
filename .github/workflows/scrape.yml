@@ -70,4 +70,14 @@ jobs:
 
       - name: Fail if debug HTML was dumped
         if: always()
-        run: test ! -d debug
+        run: |
+          if [ -d debug ]; then
+            echo "::error::Scraper failed and dumped debug HTML (see debug-html artifact)"
+            ls -lh debug/
+            for f in debug/*.html; do
+              [ -e "$f" ] || continue
+              title=$(grep -iEo '<title[^>]*>[^<]*</title>' "$f" | head -n 1 || true)
+              echo "  $f -> ${title:-<no title>}"
+            done
+            exit 1
+          fi

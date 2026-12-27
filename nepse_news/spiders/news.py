@@ -83,7 +83,7 @@ class CsvPrependPipeline:
 class NewsSpider(scrapy.Spider):
     name = "news"
     allowed_domains = ["nepsetrading.com"]
-    BASE = "https://nepsetrading.com/news/tag/Stock"
+    BASE = "https://nepsetrading.com/news/tag/stock"
     MAX_PAGES = 5  # safety cap per run
 
     handle_httpstatus_list = [403, 404, 429, 503]
@@ -133,7 +133,10 @@ class NewsSpider(scrapy.Spider):
             self._dump(response, page)
             return
 
-        cards = response.xpath("//article[.//h3]")
+        cards = response.xpath(
+            '//article[.//a[starts-with(@href,"/news/")]]'
+            ' | //a[starts-with(@href,"/news/")][.//h3]'
+        )
         if not cards:
             self.logger.warning("No cards on page %s", page)
             self._dump(response, page)
@@ -142,10 +145,14 @@ class NewsSpider(scrapy.Spider):
         new_count = 0
         for card in cards:
             title = clean(
-                card.xpath("normalize-space(.//h3/span[last()])").get()
-                or card.xpath("normalize-space(.//h3)").get()
+                card.xpath('normalize-space(.//*[self::h2 or self::h3]//span[@data-news-lang-i="en"])').get()
+                or card.xpath("normalize-space(.//*[self::h2 or self::h3]/span[last()])").get()
+                or card.xpath("normalize-space(.//*[self::h2 or self::h3])").get()
             )
-            href = card.xpath(".//a[.//h3]/@href").get()
+            href = (
+                card.xpath("@href").get()
+                or card.xpath('.//a[starts-with(@href,"/news/")]/@href').get()
+            )
             if not title or not href:
                 continue
 
@@ -156,6 +163,7 @@ class NewsSpider(scrapy.Spider):
             raw_date = (
                 card.xpath("normalize-space(.//time)").get()
                 or card.xpath(".//time/@datetime").get()
+                or card.xpath("normalize-space(.//p[last()])").get()
                 or card.xpath("normalize-space(.)").get()
             )
             d = parse_date(raw_date)
@@ -168,7 +176,10 @@ class NewsSpider(scrapy.Spider):
                 "title": title,
                 "published": f"{d.month}/{d.day}/{d.year}" if d else None,
                 "published_raw": raw_date if len(raw_date or "") < 40 else None,
-                "tag": card.xpath("normalize-space(.//a[contains(@href,'/news/tag/')][1])").get(),
+                "tag": (
+                    card.xpath("normalize-space(.//a[contains(@href,'/news/tag/')][1])").get()
+                    or card.xpath("normalize-space(.//span[contains(@class,'text-emerald-800')][1])").get()
+                ),
                 "symbol": self.matcher.match(title),
                 "url": url,
                 "scraped_at": self.scraped_at,
